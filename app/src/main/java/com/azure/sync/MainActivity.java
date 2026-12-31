@@ -1,6 +1,9 @@
 package com.azure.sync;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.view.Gravity;
+import org.json.*;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
@@ -13,31 +16,178 @@ import android.widget.*;
 
 public class MainActivity extends Activity {
     private SharedPreferences prefs;
+    private FrameLayout frame;
+    private JSONArray presets;
+    private boolean editing, copying;
+    private int index = -1; // preset being edited, -1 for a new one
+    private String draftSrc, draftDst;
     private TextView srcText, dstText, status;
-    private Button srcButton, dstButton, copyButton;
+    private Button srcButton, dstButton, copyButton, backButton, saveButton;
 
     @Override
     protected void onCreate(Bundle state) {
         setTheme(R.style.App); // leave the splash theme
         super.onCreate(state);
-        prefs = getSharedPreferences("sync", MODE_PRIVATE);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setFitsSystemWindows(true);
-        root.setPadding(40, 40, 40, 40);
+        prefs = getSharedPreferences("presets", MODE_PRIVATE);
+        try {
+            presets = new JSONArray(prefs.getString("list", "[]"));
+        } catch (JSONException e) {
+            presets = new JSONArray();
+        }
+        frame = new FrameLayout(this);
+        frame.setFitsSystemWindows(true);
+        setContentView(frame);
+        if (state != null && state.getBoolean("editing")) {
+            index = state.getInt("index");
+            draftSrc = state.getString("src");
+            draftDst = state.getString("dst");
+            showEditor();
+        } else {
+            showHome();
+        }
+    }
 
-        srcButton = button(root, "Choose source folder", v -> pick(1));
-        srcText = text(root);
-        dstButton = button(root, "Choose destination folder", v -> pick(2));
-        dstText = text(root);
-        copyButton = button(root, "Copy", v -> startSync());
-        status = text(root);
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("editing", editing);
+        out.putInt("index", index);
+        out.putString("src", draftSrc);
+        out.putString("dst", draftDst);
+    }
 
+    @Override
+    public void onBackPressed() {
+        if (copying) return;
+        if (editing) showHome();
+        else super.onBackPressed();
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private LinearLayout column() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(16), dp(72), dp(16), dp(88)); // clear of the corner buttons
         ScrollView scroll = new ScrollView(this);
-        scroll.setFitsSystemWindows(true);
-        scroll.addView(root);
-        setContentView(scroll);
+        scroll.addView(c);
+        frame.removeAllViews();
+        frame.addView(scroll);
+        return c;
+    }
+
+    private Button corner(String label, int size, int gravity, View.OnClickListener l) {
+        Button b = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        b.setText(label);
+        b.setTextSize(size);
+        b.setAllCaps(false);
+        b.setOnClickListener(l);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, gravity);
+        lp.setMargins(dp(8), dp(8), dp(8), dp(8));
+        frame.addView(b, lp);
+        return b;
+    }
+
+    private void showHome() {
+        editing = false;
+        LinearLayout list = column();
+        for (int i = 0; i < presets.length(); i++) {
+            final int at = i;
+            Button b = button(list, presets.optJSONObject(i).optString("name"), v -> open(at));
+            b.setAllCaps(false);
+            b.setOnLongClickListener(v -> {
+                options(at);
+                return true;
+            });
+        }
+        corner("+", 32, Gravity.TOP | Gravity.END, v -> open(-1));
+    }
+
+    private void open(int at) {
+        index = at;
+        JSONObject p = at < 0 ? new JSONObject() : presets.optJSONObject(at);
+        draftSrc = p.has("src") ? p.optString("src") : null;
+        draftDst = p.has("dst") ? p.optString("dst") : null;
+        showEditor();
+    }
+
+    private void showEditor() {
+        editing = true;
+        LinearLayout c = column();
+        srcButton = button(c, "Choose source folder", v -> pick(1));
+        srcText = text(c);
+        dstButton = button(c, "Choose destination folder", v -> pick(2));
+        dstText = text(c);
+        copyButton = button(c, "Copy", v -> startSync());
+        status = text(c);
+        backButton = corner("\u2039", 36, Gravity.TOP | Gravity.START, v -> showHome());
+        saveButton = corner("Save", 18, Gravity.BOTTOM | Gravity.END, v -> save());
         showFolders();
+    }
+
+    private void save() {
+        if (draftSrc == null || draftDst == null) {
+            status.setText("Choose both folders first.");
+            return;
+        }
+        String current = index < 0 ? "" : presets.optJSONObject(index).optString("name");
+        askName(current, name -> {
+            try {
+                JSONObject p = new JSONObject().put("name", name)
+                        .put("src", draftSrc).put("dst", draftDst);
+                if (index < 0) index = presets.length();
+                presets.put(index, p);
+                store();
+                showHome();
+            } catch (JSONException e) {
+                status.setText("Could not save: " + e.getMessage());
+            }
+        });
+    }
+
+    private void askName(String current, java.util.function.Consumer<String> done) {
+        EditText input = new EditText(this);
+        input.setSingleLine();
+        input.setHint("Preset name");
+        input.setText(current);
+        new AlertDialog.Builder(this).setTitle("Name this preset").setView(input)
+                .setPositiveButton("Save", (d, w) -> {
+                    String name = input.getText().toString().trim();
+                    done.accept(name.isEmpty() ? "Preset " + (presets.length() + 1) : name);
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void options(int at) {
+        new AlertDialog.Builder(this)
+                .setItems(new String[]{"Rename", "Delete"}, (d, which) -> {
+                    if (which == 0) {
+                        JSONObject p = presets.optJSONObject(at);
+                        askName(p.optString("name"), name -> {
+                            try {
+                                p.put("name", name);
+                            } catch (JSONException ignored) {
+                            }
+                            store();
+                            showHome();
+                        });
+                    } else {
+                        new AlertDialog.Builder(this)
+                                .setMessage("Delete this preset? Your files are not touched.")
+                                .setPositiveButton("Delete", (x, y) -> {
+                                    presets.remove(at);
+                                    store();
+                                    showHome();
+                                })
+                                .setNegativeButton("Cancel", null).show();
+                    }
+                }).show();
+    }
+
+    private void store() {
+        prefs.edit().putString("list", presets.toString()).apply();
     }
 
     private Button button(LinearLayout parent, String label, View.OnClickListener l) {
@@ -50,7 +200,7 @@ public class MainActivity extends Activity {
 
     private TextView text(LinearLayout parent) {
         TextView t = new TextView(this);
-        t.setPadding(0, 8, 0, 32);
+        t.setPadding(0, dp(4), 0, dp(16));
         parent.addView(t);
         return t;
     }
@@ -65,22 +215,22 @@ public class MainActivity extends Activity {
         Uri uri = data.getData();
         getContentResolver().takePersistableUriPermission(uri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-        prefs.edit().putString(code == 1 ? "src" : "dst", uri.toString()).apply();
+        if (code == 1) draftSrc = uri.toString();
+        else draftDst = uri.toString();
         showFolders();
     }
 
     private void showFolders() {
-        srcText.setText(name("src"));
-        dstText.setText(name("dst"));
+        srcText.setText(name(draftSrc));
+        dstText.setText(name(draftDst));
     }
 
-    private String name(String key) {
-        String s = prefs.getString(key, null);
+    private String name(String s) {
         return s == null ? "Not set" : DocumentsContract.getTreeDocumentId(Uri.parse(s));
     }
 
     private void startSync() {
-        String s = prefs.getString("src", null), d = prefs.getString("dst", null);
+        String s = draftSrc, d = draftDst;
         if (s == null || d == null) {
             status.setText("Choose both folders first.");
             return;
@@ -120,9 +270,9 @@ public class MainActivity extends Activity {
     }
 
     private void busy(boolean on) {
-        srcButton.setEnabled(!on);
-        dstButton.setEnabled(!on);
-        copyButton.setEnabled(!on);
+        copying = on;
+        for (Button b : new Button[]{srcButton, dstButton, copyButton, backButton, saveButton})
+            b.setEnabled(!on);
         if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
