@@ -18,6 +18,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle state) {
+        setTheme(R.style.App); // leave the splash theme
         super.onCreate(state);
         prefs = getSharedPreferences("sync", MODE_PRIVATE);
         LinearLayout root = new LinearLayout(this);
@@ -97,7 +98,8 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             String message;
             try {
-                Syncer syncer = new Syncer(getContentResolver(), src, dst);
+                Syncer syncer = new Syncer(getContentResolver(),
+                        getSharedPreferences("state", MODE_PRIVATE), src, dst);
                 syncer.run();
                 message = syncer.summary();
             } catch (Exception e) {

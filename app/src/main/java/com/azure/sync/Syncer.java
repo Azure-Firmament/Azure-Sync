@@ -1,6 +1,7 @@
 package com.azure.sync;
 
 import android.content.ContentResolver;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.DocumentsContract;
@@ -13,15 +14,19 @@ class Syncer {
     private static class Item {
         String id, name;
         boolean dir;
-        long size;
+        long size, time;
     }
 
     private final ContentResolver cr;
+    private final SharedPreferences seen; // state of each pair when last confirmed equal
+    private final SharedPreferences.Editor memo;
     private final Uri src, dst;
     private int added, updated, same;
     private final List<String> failed = new ArrayList<>();
 
-    Syncer(ContentResolver cr, Uri src, Uri dst) {
+    Syncer(ContentResolver cr, SharedPreferences seen, Uri src, Uri dst) {
+        this.seen = seen;
+        this.memo = seen.edit();
         this.cr = cr;
         this.src = src;
         this.dst = dst;
@@ -30,12 +35,13 @@ class Syncer {
     void run() throws IOException {
         walk(DocumentsContract.getTreeDocumentId(src),
                 DocumentsContract.getTreeDocumentId(dst), "");
+        memo.apply();
     }
 
     private List<Item> list(Uri tree, String id) throws IOException {
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id);
         String[] cols = {Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME,
-                Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE};
+                Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED};
         try (Cursor c = cr.query(children, cols, null, null, null)) {
             if (c == null) throw new IOException("Cannot read folder " + id);
             List<Item> items = new ArrayList<>();
@@ -45,6 +51,7 @@ class Syncer {
                 i.name = c.getString(1);
                 i.dir = Document.MIME_TYPE_DIR.equals(c.getString(2));
                 i.size = c.isNull(3) ? -1 : c.getLong(3);
+                i.time = c.isNull(4) ? 0 : c.getLong(4);
                 items.add(i);
             }
             return items;
@@ -74,11 +81,16 @@ class Syncer {
                         DocumentsContract.deleteDocument(cr, made); // drop the partial new file
                         throw e;
                     }
+                    remember(s, DocumentsContract.getDocumentId(made));
                     added++;
+                } else if (unchangedSinceLast(s, d)) {
+                    same++; // no need to open either file
                 } else if (differs(s, d)) {
                     copy(s, DocumentsContract.buildDocumentUriUsingTree(dst, d.id));
+                    remember(s, d.id);
                     updated++;
                 } else {
+                    memo.putString(s.id + "|" + d.id, stamp(s, d.size, d.time));
                     same++;
                 }
             } catch (Exception e) {
@@ -98,21 +110,51 @@ class Syncer {
         InputStream in = cr.openInputStream(
                 DocumentsContract.buildDocumentUriUsingTree(tree, id));
         if (in == null) throw new IOException("Cannot open file");
-        return new BufferedInputStream(in, 65536);
+        return in;
     }
 
-    /** Different size, or same size but any different byte. */
+    private static String stamp(Item s, long size, long time) {
+        return s.size + "," + s.time + "," + size + "," + time;
+    }
+
+    private boolean unchangedSinceLast(Item s, Item d) {
+        return s.size >= 0 && s.time > 0 && d.time > 0
+                && stamp(s, d.size, d.time).equals(seen.getString(s.id + "|" + d.id, null));
+    }
+
+    /** Records a freshly copied file. */
+    private void remember(Item s, String dstId) {
+        Uri uri = DocumentsContract.buildDocumentUriUsingTree(dst, dstId);
+        String[] cols = {Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED};
+        try (Cursor c = cr.query(uri, cols, null, null, null)) {
+            if (c != null && c.moveToFirst())
+                memo.putString(s.id + "|" + dstId, stamp(s, c.getLong(0), c.getLong(1)));
+        } catch (Exception ignored) {
+            // the next run compares the contents instead
+        }
+    }
+
+    /** Different size, or same size but different contents, read in large blocks. */
     private boolean differs(Item s, Item d) throws IOException {
         if (s.size >= 0 && d.size >= 0 && s.size != d.size) return true;
         try (InputStream a = open(src, s.id); InputStream b = open(dst, d.id)) {
-            int x, y;
+            byte[] x = new byte[1 << 18], y = new byte[1 << 18];
+            int n;
             do {
-                x = a.read();
-                y = b.read();
-                if (x != y) return true;
-            } while (x != -1);
+                n = fill(a, x);
+                if (n != fill(b, y)) return true;
+                for (int i = n; i < x.length; i++) x[i] = y[i] = 0;
+                if (!Arrays.equals(x, y)) return true;
+            } while (n == x.length);
             return false;
         }
+    }
+
+    private static int fill(InputStream in, byte[] buffer) throws IOException {
+        int total = 0, n;
+        while (total < buffer.length
+                && (n = in.read(buffer, total, buffer.length - total)) != -1) total += n;
+        return total;
     }
 
     private void copy(Item s, Uri target) throws IOException {

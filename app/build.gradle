@@ -1,5 +1,13 @@
 plugins { id 'com.android.application' }
 
+// "1.0.10.01.10" -> 10011000: parts after "1.0", two digits each, padded to 8
+def name = System.getenv('VERSION_NAME') ?: '1.0.02'
+if (!(name ==~ /1\.0(\.\d{1,2}){1,4}/)) {
+    throw new GradleException("Commit message must look like 'Version 1.0.3', got: " + name)
+}
+def digits = name.split('\\.').drop(2).collect { it.padLeft(2, '0') }.join('')
+def code = Integer.parseInt(digits.padRight(8, '0'))
+
 android {
     namespace 'com.azure.sync'
     compileSdk 35
@@ -7,8 +15,8 @@ android {
         applicationId 'com.azure.sync'
         minSdk 26
         targetSdk 35
-        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
-        versionName System.getenv('VERSION_NAME') ?: '1.0'
+        versionCode code
+        versionName name
     }
     signingConfigs {
         release {
