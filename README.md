@@ -1,3 +1,1 @@
-# Azure Sync
-
-A directory synchronisation app that compares two directories and copies only the differences from the source directory to the target directory.
+Azure Sync is an Android app that copies only new or changed files from one folder to another using saved presets.
