@@ -3,8 +3,8 @@ package com.azure.sync;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.view.Gravity;
-import android.text.SpannableString;
-import android.text.style.RelativeSizeSpan;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import org.json.*;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -22,8 +22,9 @@ public class MainActivity extends Activity {
     private boolean editing, copying;
     private int index = -1; // preset being edited, -1 for a new one
     private String draftSrc, draftDst;
-    private TextView srcText, dstText, status;
-    private Button srcButton, dstButton, copyButton, backButton, saveButton;
+    private TextView srcText, dstText, status, copyButton, backButton, saveButton;
+    private EditText nameInput;
+    private String draftName;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -43,6 +44,7 @@ public class MainActivity extends Activity {
             index = state.getInt("index");
             draftSrc = state.getString("src");
             draftDst = state.getString("dst");
+            draftName = state.getString("name");
             showEditor();
         } else {
             showHome();
@@ -56,6 +58,7 @@ public class MainActivity extends Activity {
         out.putInt("index", index);
         out.putString("src", draftSrc);
         out.putString("dst", draftDst);
+        out.putString("name", editing ? nameInput.getText().toString() : null);
     }
 
     @Override
@@ -69,71 +72,164 @@ public class MainActivity extends Activity {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
-    private LinearLayout column() {
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(16), dp(64), dp(16), dp(72)); // clear of the corner buttons
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(c);
-        frame.removeAllViews();
-        frame.addView(scroll);
-        return c;
+    private LinearLayout box(int orientation) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(orientation);
+        return l;
     }
 
-    private Button corner(String label, int size, int gravity, View.OnClickListener l) {
-        Button b = new Button(this, null, android.R.attr.borderlessButtonStyle);
-        b.setText(label);
-        b.setTextSize(size);
-        b.setAllCaps(false);
-        b.setOnClickListener(l);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, gravity);
-        lp.setMargins(dp(8), dp(8), dp(8), dp(8));
-        frame.addView(b, lp);
-        return b;
+    private TextView label(String value, int size, int color) {
+        TextView t = new TextView(this);
+        t.setText(value);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setPadding(0, dp(6), 0, dp(6));
+        return t;
+    }
+
+    private void icon(TextView t, int drawable) {
+        t.setCompoundDrawablesRelativeWithIntrinsicBounds(drawable, 0, 0, 0);
+        t.setCompoundDrawablePadding(dp(12));
+    }
+
+    private GradientDrawable shape(int color, int radius) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radius));
+        return g;
+    }
+
+    private TextView action(String value, int size, int color, View.OnClickListener l) {
+        TextView t = label(value, size, color);
+        t.setGravity(Gravity.CENTER);
+        t.setMinWidth(dp(48));
+        t.setMinHeight(dp(48));
+        t.setOnClickListener(l);
+        return t;
+    }
+
+    /** Clears the window and returns the scrolling content column under an optional top bar. */
+    private LinearLayout screen(View bar) {
+        LinearLayout page = box(LinearLayout.VERTICAL);
+        if (bar != null) page.addView(bar, -1, dp(56));
+        LinearLayout content = box(LinearLayout.VERTICAL);
+        content.setPadding(dp(12), dp(8), dp(12), dp(88));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        page.addView(scroll, -1, -1);
+        frame.removeAllViews();
+        frame.addView(page);
+        return content;
     }
 
     private void showHome() {
         editing = false;
-        LinearLayout list = column();
-        for (int i = 0; i < presets.length(); i++) {
-            final int at = i;
-            Button b = button(list, presets.optJSONObject(i).optString("name"), v -> open(at));
-            JSONObject p = presets.optJSONObject(i);
-            String title = p.optString("name");
-            SpannableString label = new SpannableString(title + "\n"
-                    + name(p.optString("src")) + "  \u2192  " + name(p.optString("dst")));
-            label.setSpan(new RelativeSizeSpan(0.75f), title.length(), label.length(), 0);
-            b.setText(label);
-            b.setOnLongClickListener(v -> {
-                options(at);
-                return true;
-            });
+        LinearLayout bar = null; // first install stays empty apart from "+"
+        if (presets.length() > 0) {
+            bar = box(LinearLayout.HORIZONTAL);
+            bar.setPadding(dp(16), 0, dp(16), 0);
+            bar.addView(label("Synced folders", 20, Color.WHITE), -1, -1);
         }
-        Button add = corner("+", 28, Gravity.TOP | Gravity.END, v -> open(-1));
-        accent(add);
+        LinearLayout list = screen(bar);
+        for (int i = 0; i < presets.length(); i++) card(list, i);
+
+        TextView add = action("+", 26, Color.WHITE, v -> open(-1));
+        add.setPadding(0, 0, 0, dp(3));
+        add.setBackground(shape(getColor(R.color.azure), 28));
+        add.setContentDescription("New folder pair");
+        FrameLayout.LayoutParams lp =
+                new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.END);
+        lp.setMargins(0, 0, dp(20), dp(20));
+        frame.addView(add, lp);
+    }
+
+    private void card(LinearLayout list, int at) {
+        JSONObject p = presets.optJSONObject(at);
+        LinearLayout card = box(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(2), dp(4), dp(8));
+        card.setBackground(shape(getColor(R.color.card), 10));
+        card.setOnClickListener(v -> open(at));
+
+        FrameLayout head = new FrameLayout(this);
+        TextView title = label(p.optString("name"), 15, getColor(R.color.azure));
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(dp(38), 0, dp(48), 0);
+        head.addView(title, -1, dp(40));
+        TextView more = action("\u22EE", 20, Color.GRAY, v -> options(at));
+        more.setContentDescription("Preset options");
+        head.addView(more, new FrameLayout.LayoutParams(dp(48), dp(40), Gravity.END));
+        card.addView(head);
+
+        TextView from = label(name(p.optString("src")), 14, Color.LTGRAY);
+        icon(from, R.drawable.ic_folder);
+        card.addView(from);
+        TextView to = label(name(p.optString("dst")), 14, Color.LTGRAY);
+        icon(to, R.drawable.ic_target);
+        card.addView(to);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, 0, 0, dp(10));
+        list.addView(card, lp);
     }
 
     private void open(int at) {
         index = at;
         JSONObject p = at < 0 ? new JSONObject() : presets.optJSONObject(at);
+        draftName = p.optString("name");
         draftSrc = p.has("src") ? p.optString("src") : null;
         draftDst = p.has("dst") ? p.optString("dst") : null;
         showEditor();
     }
 
+    private TextView field(LinearLayout c, String caption, View value) {
+        TextView t = label(caption, 13, Color.GRAY);
+        t.setPadding(0, dp(16), 0, dp(2));
+        c.addView(t);
+        c.addView(value, -1, -2);
+        return t;
+    }
+
+    private TextView folder(int drawable, int code) {
+        TextView t = label("", 15, Color.WHITE);
+        icon(t, drawable);
+        t.setMinHeight(dp(44));
+        t.setOnClickListener(v -> pick(code));
+        return t;
+    }
+
     private void showEditor() {
         editing = true;
-        LinearLayout c = column();
-        srcButton = button(c, "Choose source folder", v -> pick(1));
-        srcText = text(c);
-        dstButton = button(c, "Choose destination folder", v -> pick(2));
-        dstText = text(c);
-        copyButton = button(c, "Copy", v -> startSync());
-        accent(copyButton);
-        status = text(c);
-        backButton = corner("\u2039", 28, Gravity.TOP | Gravity.START, v -> showHome());
-        saveButton = corner("Save", 16, Gravity.BOTTOM | Gravity.END, v -> save());
-        accent(saveButton);
+        LinearLayout bar = box(LinearLayout.HORIZONTAL);
+        bar.setPadding(dp(4), 0, dp(8), 0);
+        backButton = action("\u2039", 28, Color.WHITE, v -> showHome());
+        backButton.setContentDescription("Back");
+        bar.addView(backButton, dp(48), -1);
+        TextView title = label("Folder pair", 20, Color.WHITE);
+        title.setPadding(dp(12), 0, 0, 0);
+        bar.addView(title, new LinearLayout.LayoutParams(0, -1, 1));
+        saveButton = action("SAVE", 14, getColor(R.color.azure), v -> save());
+        bar.addView(saveButton, dp(64), -1);
+
+        LinearLayout c = screen(bar);
+        c.setPadding(dp(20), 0, dp(20), dp(24));
+        nameInput = new EditText(this);
+        nameInput.setSingleLine();
+        nameInput.setTextSize(15);
+        nameInput.setText(draftName);
+        field(c, "Folder pair name", nameInput);
+        srcText = folder(R.drawable.ic_folder, 1);
+        field(c, "Source folder", srcText);
+        dstText = folder(R.drawable.ic_target, 2);
+        field(c, "Destination folder", dstText);
+
+        copyButton = action("COPY", 14, Color.WHITE, v -> startSync());
+        copyButton.setBackground(shape(getColor(R.color.azure), 6));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(44));
+        lp.setMargins(0, dp(24), 0, dp(8));
+        c.addView(copyButton, lp);
+        status = label("", 14, Color.LTGRAY);
+        c.addView(status);
         showFolders();
     }
 
@@ -142,19 +238,18 @@ public class MainActivity extends Activity {
             status.setText("Choose both folders first.");
             return;
         }
-        String current = index < 0 ? "" : presets.optJSONObject(index).optString("name");
-        askName(current, name -> {
-            try {
-                JSONObject p = new JSONObject().put("name", name)
-                        .put("src", draftSrc).put("dst", draftDst);
-                if (index < 0) index = presets.length();
-                presets.put(index, p);
-                store();
-                showHome();
-            } catch (JSONException e) {
-                status.setText("Could not save: " + e.getMessage());
-            }
-        });
+        String name = nameInput.getText().toString().trim();
+        if (name.isEmpty()) name = "Preset " + (presets.length() + 1);
+        try {
+            JSONObject p = new JSONObject().put("name", name)
+                    .put("src", draftSrc).put("dst", draftDst);
+            presets.put(index < 0 ? presets.length() : index, p);
+            store();
+            showHome();
+            Toast.makeText(this, "Saved successfully", Toast.LENGTH_SHORT).show();
+        } catch (JSONException e) {
+            status.setText("Could not save: " + e.getMessage());
+        }
     }
 
     private void askName(String current, java.util.function.Consumer<String> done) {
@@ -206,34 +301,6 @@ public class MainActivity extends Activity {
     private void store() {
         sortPresets();
         prefs.edit().putString("list", presets.toString()).apply();
-    }
-
-    private Button button(LinearLayout parent, String label, View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setOnClickListener(l);
-        b.setAllCaps(false);
-        b.setTextSize(16);
-        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        android.util.TypedValue ripple = new android.util.TypedValue();
-        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true);
-        b.setBackgroundResource(ripple.resourceId);
-        b.setStateListAnimator(null);
-        b.setPadding(dp(4), dp(8), dp(4), dp(8));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        parent.addView(b, lp);
-        return b;
-    }
-
-    private void accent(Button b) {
-        b.setTextColor(getColor(R.color.azure));
-    }
-
-    private TextView text(LinearLayout parent) {
-        TextView t = new TextView(this);
-        t.setPadding(0, dp(4), 0, dp(16));
-        parent.addView(t);
-        return t;
     }
 
     private void pick(int code) {
@@ -304,8 +371,10 @@ public class MainActivity extends Activity {
 
     private void busy(boolean on) {
         copying = on;
-        for (Button b : new Button[]{srcButton, dstButton, copyButton, backButton, saveButton})
-            { b.setEnabled(!on); b.setAlpha(on ? 0.5f : 1f); }
+        for (View v : new View[]{nameInput, srcText, dstText, copyButton, backButton, saveButton}) {
+            v.setEnabled(!on);
+            v.setAlpha(on ? 0.5f : 1f);
+        }
         if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
