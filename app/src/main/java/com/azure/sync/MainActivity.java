@@ -3,9 +3,6 @@ package com.azure.sync;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.view.Gravity;
-import android.content.res.ColorStateList;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.text.SpannableString;
 import android.text.style.RelativeSizeSpan;
 import org.json.*;
@@ -75,7 +72,7 @@ public class MainActivity extends Activity {
     private LinearLayout column() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(16), dp(72), dp(16), dp(88)); // clear of the corner buttons
+        c.setPadding(dp(16), dp(64), dp(16), dp(72)); // clear of the corner buttons
         ScrollView scroll = new ScrollView(this);
         scroll.addView(c);
         frame.removeAllViews();
@@ -113,9 +110,7 @@ public class MainActivity extends Activity {
             });
         }
         Button add = corner("+", 28, Gravity.TOP | Gravity.END, v -> open(-1));
-        add.getLayoutParams().width = add.getLayoutParams().height = dp(56);
-        add.setPadding(0, 0, 0, 0);
-        filled(add);
+        accent(add);
     }
 
     private void open(int at) {
@@ -134,12 +129,11 @@ public class MainActivity extends Activity {
         dstButton = button(c, "Choose destination folder", v -> pick(2));
         dstText = text(c);
         copyButton = button(c, "Copy", v -> startSync());
-        copyButton.setGravity(Gravity.CENTER);
-        filled(copyButton);
+        accent(copyButton);
         status = text(c);
-        backButton = corner("\u2039", 36, Gravity.TOP | Gravity.START, v -> showHome());
-        saveButton = corner("Save", 18, Gravity.BOTTOM | Gravity.END, v -> save());
-        filled(saveButton);
+        backButton = corner("\u2039", 28, Gravity.TOP | Gravity.START, v -> showHome());
+        saveButton = corner("Save", 16, Gravity.BOTTOM | Gravity.END, v -> save());
+        accent(saveButton);
         showFolders();
     }
 
@@ -219,27 +213,20 @@ public class MainActivity extends Activity {
         b.setText(label);
         b.setOnClickListener(l);
         b.setAllCaps(false);
-        b.setTextSize(17);
+        b.setTextSize(16);
         b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        b.setPadding(dp(20), dp(16), dp(20), dp(16));
-        rounded(b, getColor(R.color.card));
+        android.util.TypedValue ripple = new android.util.TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true);
+        b.setBackgroundResource(ripple.resourceId);
+        b.setStateListAnimator(null);
+        b.setPadding(dp(4), dp(8), dp(4), dp(8));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(0, 0, 0, dp(8));
         parent.addView(b, lp);
         return b;
     }
 
-    private void rounded(Button b, int color) {
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(color);
-        shape.setCornerRadius(dp(28));
-        b.setStateListAnimator(null);
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40808080), shape, null));
-    }
-
-    private void filled(Button b) {
-        rounded(b, getColor(R.color.azure));
-        b.setTextColor(0xFFFFFFFF);
+    private void accent(Button b) {
+        b.setTextColor(getColor(R.color.azure));
     }
 
     private TextView text(LinearLayout parent) {

@@ -1,8 +1,5 @@
 <resources>
-    <color name="bg">#0B1118</color>
-    <color name="card">#17222F</color>
     <style name="App" parent="@android:style/Theme.DeviceDefault.NoActionBar">
         <item name="android:colorAccent">@color/azure</item>
-        <item name="android:windowBackground">@color/bg</item>
     </style>
 </resources>

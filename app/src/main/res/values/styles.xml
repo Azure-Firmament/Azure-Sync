@@ -1,10 +1,7 @@
 <resources>
     <color name="azure">#007FFF</color>
-    <color name="bg">#F5F9FF</color>
-    <color name="card">#E3EEFC</color>
     <style name="App" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
         <item name="android:colorAccent">@color/azure</item>
-        <item name="android:windowBackground">@color/bg</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>
