@@ -3,6 +3,11 @@ package com.azure.sync;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.view.Gravity;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.text.SpannableString;
+import android.text.style.RelativeSizeSpan;
 import org.json.*;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -96,13 +101,21 @@ public class MainActivity extends Activity {
         for (int i = 0; i < presets.length(); i++) {
             final int at = i;
             Button b = button(list, presets.optJSONObject(i).optString("name"), v -> open(at));
-            b.setAllCaps(false);
+            JSONObject p = presets.optJSONObject(i);
+            String title = p.optString("name");
+            SpannableString label = new SpannableString(title + "\n"
+                    + name(p.optString("src")) + "  \u2192  " + name(p.optString("dst")));
+            label.setSpan(new RelativeSizeSpan(0.75f), title.length(), label.length(), 0);
+            b.setText(label);
             b.setOnLongClickListener(v -> {
                 options(at);
                 return true;
             });
         }
-        corner("+", 32, Gravity.TOP | Gravity.END, v -> open(-1));
+        Button add = corner("+", 28, Gravity.TOP | Gravity.END, v -> open(-1));
+        add.getLayoutParams().width = add.getLayoutParams().height = dp(56);
+        add.setPadding(0, 0, 0, 0);
+        filled(add);
     }
 
     private void open(int at) {
@@ -121,9 +134,12 @@ public class MainActivity extends Activity {
         dstButton = button(c, "Choose destination folder", v -> pick(2));
         dstText = text(c);
         copyButton = button(c, "Copy", v -> startSync());
+        copyButton.setGravity(Gravity.CENTER);
+        filled(copyButton);
         status = text(c);
         backButton = corner("\u2039", 36, Gravity.TOP | Gravity.START, v -> showHome());
         saveButton = corner("Save", 18, Gravity.BOTTOM | Gravity.END, v -> save());
+        filled(saveButton);
         showFolders();
     }
 
@@ -202,8 +218,28 @@ public class MainActivity extends Activity {
         Button b = new Button(this);
         b.setText(label);
         b.setOnClickListener(l);
-        parent.addView(b);
+        b.setAllCaps(false);
+        b.setTextSize(17);
+        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        b.setPadding(dp(20), dp(16), dp(20), dp(16));
+        rounded(b, getColor(R.color.card));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, 0, 0, dp(8));
+        parent.addView(b, lp);
         return b;
+    }
+
+    private void rounded(Button b, int color) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(dp(28));
+        b.setStateListAnimator(null);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40808080), shape, null));
+    }
+
+    private void filled(Button b) {
+        rounded(b, getColor(R.color.azure));
+        b.setTextColor(0xFFFFFFFF);
     }
 
     private TextView text(LinearLayout parent) {
@@ -234,7 +270,9 @@ public class MainActivity extends Activity {
     }
 
     private String name(String s) {
-        return s == null ? "Not set" : DocumentsContract.getTreeDocumentId(Uri.parse(s));
+        if (s == null) return "Not set";
+        String id = DocumentsContract.getTreeDocumentId(Uri.parse(s));
+        return id.startsWith("primary:") && id.length() > 8 ? id.substring(8) : id;
     }
 
     private void startSync() {
@@ -280,7 +318,7 @@ public class MainActivity extends Activity {
     private void busy(boolean on) {
         copying = on;
         for (Button b : new Button[]{srcButton, dstButton, copyButton, backButton, saveButton})
-            b.setEnabled(!on);
+            { b.setEnabled(!on); b.setAlpha(on ? 0.5f : 1f); }
         if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }

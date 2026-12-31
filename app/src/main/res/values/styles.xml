@@ -1,6 +1,13 @@
 <resources>
     <color name="azure">#007FFF</color>
-    <style name="App" parent="@android:style/Theme.DeviceDefault.NoActionBar" />
+    <color name="bg">#F5F9FF</color>
+    <color name="card">#E3EEFC</color>
+    <style name="App" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:colorAccent">@color/azure</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
     <style name="Splash" parent="App">
         <item name="android:windowBackground">@drawable/splash</item>
     </style>
