@@ -1,0 +1,4 @@
+*.jks
+*.txt
+build/
+.gradle/
