@@ -34,6 +34,7 @@ public class MainActivity extends Activity {
         } catch (JSONException e) {
             presets = new JSONArray();
         }
+        sortPresets();
         frame = new FrameLayout(this);
         frame.setFitsSystemWindows(true);
         setContentView(frame);
@@ -186,7 +187,15 @@ public class MainActivity extends Activity {
                 }).show();
     }
 
+    private void sortPresets() {
+        java.util.List<JSONObject> items = new java.util.ArrayList<>();
+        for (int i = 0; i < presets.length(); i++) items.add(presets.optJSONObject(i));
+        items.sort((a, b) -> a.optString("name").compareToIgnoreCase(b.optString("name")));
+        presets = new JSONArray(items);
+    }
+
     private void store() {
+        sortPresets();
         prefs.edit().putString("list", presets.toString()).apply();
     }
 
